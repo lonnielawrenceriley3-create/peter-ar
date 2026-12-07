@@ -31,8 +31,9 @@
   <button id="start">Start camera</button>
 </div>
 <div class="panel" id="hint" hidden><p>Hold your phone a hand's width from the portrait.</p></div>
-<button id="sound" hidden>Tap for sound</button>
-<video id="clip" src="peter.mp4" playsinline webkit-playsinline muted loop preload="auto" crossorigin="anonymous" hidden></video>
+<button id="sound" hidden>Mute</button>
+<div class="panel" id="again" hidden><button id="replay" style="margin:0">Hear him again</button></div>
+<video id="clip" src="peter.mp4" playsinline webkit-playsinline preload="auto" crossorigin="anonymous" hidden></video>
 
 <script type="module">
 import * as THREE from 'three';
@@ -55,9 +56,12 @@ function ovalMask() { // soft-edged ellipse, white inside, used as the plane's a
 $('start').addEventListener('click', async () => {
   $('start').disabled = true;
   $('start').textContent = 'Starting…';
-  video.load();
-  video.play().then(() => video.pause()).catch(() => {}); // unlock playback inside the tap
-  const mindar = new MindARThree({ container: $('ar'), imageTargetSrc: 'target.mind', uiScanning: 'no', uiLoading: 'no' });
+  // Unlock playback with sound inside this tap, so Peter can speak as soon as he is found.
+  video.muted = false;
+  video.play().then(() => { video.pause(); video.currentTime = 0; }).catch(() => { video.muted = true; $('sound').textContent = 'Tap for sound'; });
+  // Heavier smoothing than MindAR's defaults (minCF 0.001, beta 1000) so the overlay doesn't shake on a small target.
+  const mindar = new MindARThree({ container: $('ar'), imageTargetSrc: 'target.mind', uiScanning: 'no', uiLoading: 'no',
+    filterMinCF: 0.0001, filterBeta: 0.01, warmupTolerance: 5, missTolerance: 10 });
   const { renderer, scene, camera } = mindar;
   const texture = new THREE.VideoTexture(video);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -66,8 +70,10 @@ $('start').addEventListener('click', async () => {
   plane.position.y = OVAL_UP;
   const anchor = mindar.addAnchor(0);
   anchor.group.add(plane);
-  anchor.onTargetFound = () => { $('hint').hidden = true; video.play(); };
-  anchor.onTargetLost = () => { video.pause(); $('hint').hidden = false; };
+  // He speaks once; looking away pauses him, looking back carries on. Replaying is the visitor's choice.
+  anchor.onTargetFound = () => { $('hint').hidden = true; if (!video.ended) video.play(); else $('again').hidden = false; };
+  anchor.onTargetLost = () => { video.pause(); $('again').hidden = true; $('hint').hidden = false; };
+  video.addEventListener('ended', () => { $('again').hidden = false; });
   try {
     await mindar.start();
   } catch (e) {
@@ -85,7 +91,11 @@ $('start').addEventListener('click', async () => {
 $('sound').addEventListener('click', () => {
   video.muted = !video.muted;
   $('sound').textContent = video.muted ? 'Tap for sound' : 'Mute';
-  if (!video.muted) { video.currentTime = 0; video.play(); }
+});
+$('replay').addEventListener('click', () => {
+  $('again').hidden = true;
+  video.currentTime = 0;
+  video.play();
 });
 </script>
 </body>
